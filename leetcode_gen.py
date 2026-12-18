@@ -230,6 +230,64 @@ class LeetCodeGraphQLGenerator:
         
         return examples[:3]  # Limit to first 3 examples
     
+    def _split_respecting_brackets(self, s: str) -> List[str]:
+        """Split string on commas, but respect brackets and quotes"""
+        parts = []
+        current = []
+        depth = 0
+        in_string = False
+        string_char = None
+        
+        for char in s:
+            if char in '"\'':
+                if not in_string:
+                    in_string = True
+                    string_char = char
+                elif char == string_char:
+                    in_string = False
+                    string_char = None
+            elif not in_string:
+                if char in '[{(':
+                    depth += 1
+                elif char in ']})':
+                    depth -= 1
+                elif char == ',' and depth == 0:
+                    parts.append(''.join(current).strip())
+                    current = []
+                    continue
+            current.append(char)
+        
+        if current:
+            parts.append(''.join(current).strip())
+        
+        return parts
+    
+    def _parse_single_value(self, value_str: str) -> Any:
+        """Parse a single value string into appropriate Python type"""
+        value_str = value_str.strip()
+        
+        # Remove surrounding quotes if present
+        if (value_str.startswith('"') and value_str.endswith('"')) or \
+           (value_str.startswith("'") and value_str.endswith("'")):
+            return value_str[1:-1]
+        
+        # Try to parse as Python literal
+        try:
+            if value_str.startswith('[') and value_str.endswith(']'):
+                return eval(value_str)
+            elif value_str.isdigit() or (value_str.startswith('-') and value_str[1:].isdigit()):
+                return int(value_str)
+            elif value_str.replace('.', '').replace('-', '').isdigit():
+                return float(value_str)
+            elif value_str.lower() in ['true', 'false']:
+                return value_str.lower() == 'true'
+            elif value_str.lower() == 'null':
+                return None
+            else:
+                return value_str
+        except:
+            return value_str
+    
     def _parse_example_value(self, value_str: str) -> Any:
         """Parse example value string into appropriate Python type"""
         import html
@@ -246,39 +304,32 @@ class LeetCodeGraphQLGenerator:
         elif value_str.startswith("'") and value_str.endswith("'"):
             value_str = value_str[1:-1]
         
-        # Handle special cases
-        # if '=' in value_str:
-        #     # create a dictionary-like structure
-        #     parts = value_str.split(',')
-        #     result = {}
-        #     for part in parts:
-        #         key, val = part.split('=', 1)
-        #         result[key.strip()] = self._parse_example_value(val.strip())
-        #     return result
-
-        # Handle LeetCode format like "letters = ["c","f","j"], target = "a""
-        if '=' in value_str and any(keyword in value_str.lower() for keyword in ['letters', 'target', 'nums', 'arr']):
-            # Try to extract just the parameter values
-            # For now, return the cleaned string - user can manually parse
-            return value_str
-        
-        # Try to parse as Python literal
-        try:
-            # Handle common LeetCode formats
-            if value_str.startswith('[') and value_str.endswith(']'):
-                return eval(value_str)
-            elif value_str.startswith('"') and value_str.endswith('"'):
-                return value_str[1:-1]  # Remove quotes
-            elif value_str.isdigit() or (value_str.startswith('-') and value_str[1:].isdigit()):
-                return int(value_str)
-            elif value_str.replace('.', '').replace('-', '').isdigit():
-                return float(value_str)
-            elif value_str.lower() in ['true', 'false']:
-                return value_str.lower() == 'true'
+        # Handle LeetCode format like "nums = [1,2,3,4], target = 6"
+        if '=' in value_str:
+            # Split on commas while respecting brackets
+            parts = self._split_respecting_brackets(value_str)
+            
+            # Check if parts look like key=value pairs
+            values = []
+            for part in parts:
+                if '=' in part:
+                    # Extract the value after the '='
+                    _, val = part.split('=', 1)
+                    values.append(self._parse_single_value(val.strip()))
+                else:
+                    # No '=', might be continuation or standalone value
+                    values.append(self._parse_single_value(part))
+            
+            # Return tuple if multiple values, otherwise single value
+            if len(values) > 1:
+                return tuple(values)
+            elif len(values) == 1:
+                return values[0]
             else:
                 return value_str
-        except:
-            return value_str
+        
+        # No '=' found, parse as single value
+        return self._parse_single_value(value_str)
     
     def extract_python_code_template(self, code_snippets: List[Dict[str, Any]]) -> Dict[str, str]:
         """Extract Python function template from code snippets"""

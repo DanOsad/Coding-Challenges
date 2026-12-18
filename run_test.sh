@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 search_pattern="$1"
 
